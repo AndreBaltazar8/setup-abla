@@ -109,13 +109,12 @@ case "$install_root" in
     *) fail "refusing unexpected tool-cache path" ;;
 esac
 
-# Homebrew no longer bottles LLVM 23 for Intel Macs, so x86_64 installs the
-# official checksum-pinned 23.1.0 Sonoma bottles (homebrew-core llvm 451e4146974a,
-# lld 4c53d1f9e8fe) and links them as llvm@23 and lld@23, the prefixes the
-# released launcher records.
+# Homebrew no longer bottles current releases for Intel Macs. Use the last
+# compatible Sonoma bottles. Drop each pin when Homebrew ships Intel bottles
+# for that formula again, or drop all pins when the Intel runner goes.
 install_macos_bottle() {
-    local formula=$1 checksum=$2 token bottle
-    bottle="$RUNNER_TEMP/$formula--23.1.0.sonoma.bottle.tar.gz"
+    local formula=$1 bottle_version=$2 checksum=$3 token bottle
+    bottle="$RUNNER_TEMP/$formula--$bottle_version.sonoma.bottle.tar.gz"
     token=$(curl --fail --location --silent --show-error --retry 3 \
         "https://ghcr.io/token?service=ghcr.io&scope=repository:homebrew/core/$formula:pull" |
         sed -n 's/.*"token" *: *"\([^"]*\)".*/\1/p')
@@ -146,17 +145,25 @@ add_macos_dependencies() {
         local package
         if [[ $platform == x86_64-macos ]]; then
             export HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
-            for package in openssl@3 zstd z3 binaryen; do
+            for package in openssl@3 zstd; do
                 if ! brew list --versions "$package" >/dev/null 2>&1; then
                     brew install --force-bottle "$package"
                 fi
             done
+            # homebrew-core z3 af6aac9be7aa and binaryen 8ddda1cdc954.
+            if ! brew list --versions z3 >/dev/null 2>&1; then
+                install_macos_bottle z3 5.1.0 c425f32bab80691b5f38e709fbe2c66de6cec21c393128829eab1b80bd0d98c1
+            fi
+            if ! brew list --versions binaryen >/dev/null 2>&1; then
+                install_macos_bottle binaryen 132 6a235ff87bd895ef5d39b82b63c84879d3a98e640f2d29e6281e6a97dfd8311e
+            fi
+            # Link homebrew-core llvm 451e4146974a and lld 4c53d1f9e8fe at the prefixes the launcher records.
             if [[ ! -x $llvm_prefix/bin/opt ]]; then
-                install_macos_bottle llvm 0b0168dc611a9d77aaa62d094178297f8a861d647cc59c43a5dc3f76bd6eb7b2
+                install_macos_bottle llvm 23.1.0 0b0168dc611a9d77aaa62d094178297f8a861d647cc59c43a5dc3f76bd6eb7b2
                 ln -sfn "$brew_prefix/opt/llvm" "$llvm_prefix"
             fi
             if [[ ! -x $lld_prefix/bin/wasm-ld ]]; then
-                install_macos_bottle lld c8affeb82959e53875d13cd58bc459f75863f17e3d4ad68d4ca939a104fd18d5
+                install_macos_bottle lld 23.1.0 c8affeb82959e53875d13cd58bc459f75863f17e3d4ad68d4ca939a104fd18d5
                 ln -sfn "$brew_prefix/opt/lld" "$lld_prefix"
             fi
         else
